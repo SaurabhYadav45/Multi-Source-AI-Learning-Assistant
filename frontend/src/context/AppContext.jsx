@@ -140,6 +140,9 @@ export const AppProvider = ({ children }) => {
       });
 
       if (!res.ok) {
+        if (res.status === 429) {
+          throw new Error('Rate limit exceeded (5 uploads per minute). Please wait a moment before uploading another source.');
+        }
         const errDetail = await res.json().catch(() => ({ detail: 'Upload failed' }));
         throw new Error(errDetail.detail || 'Internal server error during upload');
       }
@@ -242,6 +245,9 @@ export const AppProvider = ({ children }) => {
       });
 
       if (!response.ok) {
+        if (response.status === 429) {
+          throw new Error('Rate limit exceeded (5 requests per minute). Please wait a moment before sending another message.');
+        }
         throw new Error('Chat network query failed');
       }
 
@@ -350,6 +356,9 @@ export const AppProvider = ({ children }) => {
       method: 'POST'
     });
     if (!res.ok) {
+      if (res.status === 429) {
+        throw new Error('Rate limit exceeded (5 requests per minute). Please wait a moment before generating a quiz.');
+      }
       const errDetail = await res.json().catch(() => ({ detail: 'Failed to generate quiz' }));
       throw new Error(errDetail.detail || 'Internal server error during quiz generation');
     }
