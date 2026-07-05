@@ -77,3 +77,24 @@
 .glow-purple {
   box-shadow: 0 0 25px rgba(168, 85, 247, 0.15);
 }
+
+/* Custom Markdown Content Formatting Rules */
+.markdown-content ul {
+  list-style-type: disc !important;
+  padding-left: 1.25rem !important;
+  margin-top: 0.5rem !important;
+  margin-bottom: 0.5rem !important;
+}
+
+.markdown-content li {
+  margin-top: 0.25rem !important;
+}
+
+.markdown-content strong {
+  font-weight: 700 !important;
+  color: #ffffff !important;
+}
+
+.markdown-content em {
+  font-style: italic !important;
+}

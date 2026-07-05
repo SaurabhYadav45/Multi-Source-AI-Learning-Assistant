@@ -2,6 +2,81 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Send, FileText, Presentation, Play, Globe, GraduationCap, ChevronRight, User, Loader2, Sparkles, AlertCircle } from 'lucide-react';
 
+const parseMarkdown = (text) => {
+  if (!text) return "";
+  
+  // Escape HTML tags to prevent XSS
+  let escaped = text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+
+  const lines = escaped.split("\n");
+  let inList = false;
+  const htmlParts = [];
+
+  for (let line of lines) {
+    const trimmed = line.trim();
+
+    // Bold (**text**)
+    let processedLine = line.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+    // Italic (*text*)
+    processedLine = processedLine.replace(/\*(.*?)\*/g, "<em>$1</em>");
+
+    // Headings
+    if (trimmed.startsWith("### ")) {
+      if (inList) { htmlParts.push("</ul>"); inList = false; }
+      htmlParts.push(`<h3 class="text-sm font-bold text-white mt-3 mb-1">${processedLine.replace("### ", "")}</h3>`);
+      continue;
+    }
+    if (trimmed.startsWith("## ")) {
+      if (inList) { htmlParts.push("</ul>"); inList = false; }
+      htmlParts.push(`<h2 class="text-base font-bold text-white mt-4 mb-2">${processedLine.replace("## ", "")}</h2>`);
+      continue;
+    }
+    if (trimmed.startsWith("# ")) {
+      if (inList) { htmlParts.push("</ul>"); inList = false; }
+      htmlParts.push(`<h1 class="text-lg font-bold text-white mt-4 mb-2">${processedLine.replace("# ", "")}</h1>`);
+      continue;
+    }
+
+    // List items
+    const listMatch = processedLine.match(/^\s*[\*\-]\s+(.*)$/);
+    if (listMatch) {
+      const content = listMatch[1];
+      if (!inList) {
+        inList = true;
+        htmlParts.push('<ul class="list-disc pl-5 my-2 space-y-1">');
+      }
+      htmlParts.push(`<li>${content}</li>`);
+      continue;
+    }
+
+    // If it's an empty line
+    if (!trimmed) {
+      if (inList) {
+        htmlParts.push("</ul>");
+        inList = false;
+      }
+      htmlParts.push('<div class="h-2"></div>');
+      continue;
+    }
+
+    // Normal paragraph line
+    if (inList) {
+      htmlParts.push("</ul>");
+      inList = false;
+    }
+    htmlParts.push(`<p class="mb-1 leading-relaxed">${processedLine}</p>`);
+  }
+
+  if (inList) {
+    htmlParts.push("</ul>");
+  }
+
+  return htmlParts.join("");
+};
+
 export default function ChatWindow() {
   const { activeSession, sendChatMessage, fetchQuiz } = useApp();
   const [inputText, setInputText] = useState('');
@@ -167,7 +242,10 @@ export default function ChatWindow() {
                         : 'glass-card text-gray-100 rounded-tl-none border border-white/5'
                     }`}>
                       {/* Message Text Content */}
-                      <div className="whitespace-pre-wrap break-words">{msg.content}</div>
+                      <div 
+                        className="break-words markdown-content"
+                        dangerouslySetInnerHTML={{ __html: parseMarkdown(msg.content) }}
+                      />
 
                       {/* Typing/Streaming Cursor */}
                       {msg.isStreaming && !msg.content && (
