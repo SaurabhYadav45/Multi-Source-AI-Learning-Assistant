@@ -221,11 +221,25 @@ export const AppProvider = ({ children }) => {
 
     const currentHistory = [...activeSession.messages];
     
-    // Add both user message and streaming placeholder to local state
+    // Add both user message and streaming placeholder to local state, and rename dynamically if it's the first message
     setSessions(prev => prev.map(s => {
       if (s.id === activeSessionId) {
+        const isFirstMessage = s.messages.length === 0;
+        const currentName = s.name;
+        let newName = currentName;
+
+        // Rename only if it is the first message and name is still the default template
+        if (isFirstMessage && (currentName === 'New Workspace' || currentName === 'Default Workspace')) {
+          const words = userMessageText.trim().split(/\s+/);
+          const firstWords = words.slice(0, 5).join(" ");
+          newName = firstWords.length > 30 ? firstWords.substring(0, 30) + '...' : firstWords;
+          // Capitalize first character
+          newName = newName.charAt(0).toUpperCase() + newName.slice(1);
+        }
+
         return {
           ...s,
+          name: newName,
           messages: [...s.messages, userMsg, assistantMsg]
         };
       }
