@@ -84,11 +84,10 @@ async def process_and_store_chunks(raw_chunks: List[Dict[str, Any]], session_id:
         
         for attempt in range(retries):
             try:
-                response = await asyncio.get_event_loop().run_in_executor(
-                    None,
-                    lambda: client.models.embed_content(
+                response = await asyncio.to_thread(
+                    lambda b=batch: client.models.embed_content(
                         model=EMBEDDING_MODEL,
-                        contents=batch,
+                        contents=b,
                         config=types.EmbedContentConfig(
                             task_type="RETRIEVAL_DOCUMENT",
                             output_dimensionality=EMBEDDING_DIMENSIONS,
@@ -128,6 +127,6 @@ async def process_and_store_chunks(raw_chunks: List[Dict[str, Any]], session_id:
     # Batch write records into the Supabase database table in blocks of 100
     for i in range(0, len(records_to_insert), insert_batch_size):
         batch = records_to_insert[i:i + insert_batch_size]
-        supabase.table("document_chunks").insert(batch).execute()
+        await asyncio.to_thread(lambda b=batch: supabase.table("document_chunks").insert(b).execute())
 
     return {"status": "success", "chunks_stored": len(records_to_insert)}

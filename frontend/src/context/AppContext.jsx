@@ -1,6 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect } from 'react';
 
-// Create AppContext for global state access
 const AppContext = createContext();
 
 // A browser secure-context fallback UUID generator.
@@ -9,26 +8,39 @@ const generateUUID = () => {
   if (typeof window !== 'undefined' && window.crypto && window.crypto.randomUUID) {
     return window.crypto.randomUUID();
   }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-    var r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
 };
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const DEFAULT_MODEL = 'deepseek';
+const FALLBACK_MODELS = [
+  { id: 'deepseek', label: 'DeepSeek', display_name: 'DeepSeek V4 Pro', provider: 'DeepSeek', model_name: 'deepseek-v4-pro', is_default: true, configured: true },
+  { id: 'gemini', label: 'Gemini', display_name: 'Gemini 4 Hydrogen', provider: 'Google', model_name: 'gemini-4-hydrogen', is_default: false, configured: true },
+];
 
+/**
+ * Global application state provider for workspace sessions, ingested sources,
+ * selected LLM provider (defaulting to DeepSeek), and SSE chat streaming.
+ * All workspace history and user preferences persist automatically to localStorage.
+ */
 export const AppProvider = ({ children }) => {
   // Load initial sessions from localStorage or create a default session
   const [sessions, setSessions] = useState(() => {
     const saved = localStorage.getItem('learning_assistant_sessions');
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
       } catch (e) {
         console.error('Failed to parse sessions', e);
       }
     }
-    // Generate a default initial session if none exist
     const defaultId = generateUUID();
     return [{
       id: defaultId,
@@ -41,13 +53,24 @@ export const AppProvider = ({ children }) => {
   // Load activeSessionId from localStorage or default to the first session
   const [activeSessionId, setActiveSessionId] = useState(() => {
     const saved = localStorage.getItem('learning_assistant_active_id');
-    if (saved && saved !== 'undefined') {
+    if (saved && saved !== 'undefined' && sessions.some(s => s.id === saved)) {
       return saved;
     }
     return sessions[0]?.id || '';
   });
 
-  // Track global loading states (e.g. document uploading or model queries)
+  // Selected LLM model (DeepSeek is default)
+  const [selectedModel, setSelectedModel] = useState(() => {
+    const saved = localStorage.getItem('learning_assistant_model');
+    if (saved && ['deepseek', 'gemini'].includes(saved)) {
+      return saved;
+    }
+    return DEFAULT_MODEL;
+  });
+
+  const [availableModels, setAvailableModels] = useState(FALLBACK_MODELS);
+
+  // Track global loading states (e.g. document uploading)
   const [isUploading, setIsUploading] = useState(false);
 
   // Sync sessions state to localStorage on changes
@@ -57,8 +80,34 @@ export const AppProvider = ({ children }) => {
 
   // Sync activeSessionId to localStorage on changes
   useEffect(() => {
-    localStorage.setItem('learning_assistant_active_id', activeSessionId);
+    if (activeSessionId) {
+      localStorage.setItem('learning_assistant_active_id', activeSessionId);
+    }
   }, [activeSessionId]);
+
+  // Sync selectedModel to localStorage on changes
+  useEffect(() => {
+    localStorage.setItem('learning_assistant_model', selectedModel);
+  }, [selectedModel]);
+
+  // Fetch supported models & configuration status from backend on startup
+  // so the header selector can show green/amber API key readiness indicators.
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${API_BASE_URL}/api/models`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (!cancelled && data && Array.isArray(data.models) && data.models.length > 0) {
+          setAvailableModels(data.models);
+        }
+      })
+      .catch(() => {
+        // Keep fallback model list if backend is offline during initial render
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Get current active session object
   const activeSession = sessions.find(s => s.id === activeSessionId) || sessions[0];
@@ -79,37 +128,34 @@ export const AppProvider = ({ children }) => {
 
   // Helper to rename an existing session
   const renameSession = (id, newName) => {
-    setSessions(prev => prev.map(s => s.id === id ? { ...s, name: newName } : s));
+    setSessions(prev => prev.map(s => (s.id === id ? { ...s, name: newName } : s)));
   };
 
   // Helper to delete an entire session (calls API to clean up vectors first)
   const removeSession = async (id) => {
     try {
-      // Clean up Supabase vector store chunks asynchronously
-      fetch(`${API_BASE_URL}/api/sessions/${id}`, { method: 'DELETE' }).catch(err => 
+      fetch(`${API_BASE_URL}/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(err =>
         console.error('Failed to delete backend session storage', err)
       );
 
-      setSessions(prev => {
-        const remaining = prev.filter(s => s.id !== id);
-        if (remaining.length === 0) {
-          const defaultId = generateUUID();
-          return [{
-            id: defaultId,
-            name: 'Default Workspace',
-            sources: [],
-            messages: []
-          }];
+      // Compute remaining workspaces synchronously from current state so deleting the
+      // active or last workspace immediately points activeSessionId to a valid ID.
+      const remaining = sessions.filter(s => s.id !== id);
+      if (remaining.length === 0) {
+        const defaultId = generateUUID();
+        const fallbackSession = {
+          id: defaultId,
+          name: 'Default Workspace',
+          sources: [],
+          messages: []
+        };
+        setSessions([fallbackSession]);
+        setActiveSessionId(defaultId);
+      } else {
+        setSessions(remaining);
+        if (activeSessionId === id) {
+          setActiveSessionId(remaining[0].id);
         }
-        return remaining;
-      });
-
-      // Adjust active session if the deleted one was active
-      if (activeSessionId === id) {
-        setActiveSessionId(prev => {
-          const remaining = sessions.filter(s => s.id !== id);
-          return remaining[0]?.id || '';
-        });
       }
     } catch (e) {
       console.error('Delete session error', e);
@@ -118,20 +164,25 @@ export const AppProvider = ({ children }) => {
 
   // Upload or ingest a source file/link
   const uploadSource = async (sourceType, payload) => {
+    const targetSessionId = activeSession?.id || activeSessionId;
+    if (!targetSessionId) {
+      throw new Error('No active workspace selected.');
+    }
+
     setIsUploading(true);
     try {
       const formData = new FormData();
       formData.append('source_type', sourceType);
-      formData.append('session_id', activeSessionId);
+      formData.append('session_id', targetSessionId);
+      formData.append('model', selectedModel);
 
       let sourceName = '';
-
       if (sourceType === 'pdf' || sourceType === 'pptx') {
         formData.append('file', payload);
         sourceName = payload.name;
       } else {
         formData.append('url', payload);
-        sourceName = payload; // URL serves as name
+        sourceName = payload;
       }
 
       const res = await fetch(`${API_BASE_URL}/api/process`, {
@@ -151,8 +202,7 @@ export const AppProvider = ({ children }) => {
 
       // Append source metadata to frontend state upon backend ingestion success
       setSessions(prev => prev.map(s => {
-        if (s.id === activeSessionId) {
-          // Prevent duplicates
+        if (s.id === targetSessionId) {
           if (s.sources.some(src => src.name === sourceName)) return s;
           return {
             ...s,
@@ -162,7 +212,7 @@ export const AppProvider = ({ children }) => {
                 name: sourceName,
                 type: sourceType,
                 date: new Date().toLocaleDateString(),
-                summary: data.summary || "Context successfully processed."
+                summary: data.summary || 'Context successfully processed.'
               }
             ]
           };
@@ -178,19 +228,20 @@ export const AppProvider = ({ children }) => {
 
   // Remove a specific source file/link from a session
   const deleteSource = async (sourceName) => {
+    const targetSessionId = activeSession?.id || activeSessionId;
     try {
       const res = await fetch(
-        `${API_BASE_URL}/api/sessions/${activeSessionId}/sources?source=${encodeURIComponent(sourceName)}`, 
+        `${API_BASE_URL}/api/sessions/${encodeURIComponent(targetSessionId)}/sources?source=${encodeURIComponent(sourceName)}`,
         { method: 'DELETE' }
       );
 
       if (!res.ok) {
-        throw new Error('Failed to delete source from backend storage');
+        const errDetail = await res.json().catch(() => ({ detail: 'Failed to delete source from backend storage' }));
+        throw new Error(errDetail.detail || 'Failed to delete source from backend storage');
       }
 
-      // Update local state to remove the source
       setSessions(prev => prev.map(s => {
-        if (s.id === activeSessionId) {
+        if (s.id === targetSessionId) {
           return {
             ...s,
             sources: s.sources.filter(src => src.name !== sourceName)
@@ -208,32 +259,33 @@ export const AppProvider = ({ children }) => {
   const sendChatMessage = async (userMessageText) => {
     if (!userMessageText.trim() || !activeSession) return;
 
-    // 1. Create and append user message, and setup empty assistant token response placeholder
+    // Capture targetSessionId and targetModel before async work so switching tabs or models
+    // mid-stream never writes citations or tokens into the wrong workspace/message.
+    const targetSessionId = activeSession.id;
+    const targetModel = selectedModel;
     const userMsg = { role: 'user', content: userMessageText };
     const assistantPlaceholderId = generateUUID();
-    const assistantMsg = { 
-      id: assistantPlaceholderId, 
-      role: 'assistant', 
-      content: '', 
-      citations: [], 
-      isStreaming: true 
+    const assistantMsg = {
+      id: assistantPlaceholderId,
+      role: 'assistant',
+      content: '',
+      citations: [],
+      model: targetModel,
+      isStreaming: true
     };
 
     const currentHistory = [...activeSession.messages];
-    
-    // Add both user message and streaming placeholder to local state, and rename dynamically if it's the first message
+
     setSessions(prev => prev.map(s => {
-      if (s.id === activeSessionId) {
+      if (s.id === targetSessionId) {
         const isFirstMessage = s.messages.length === 0;
         const currentName = s.name;
         let newName = currentName;
 
-        // Rename only if it is the first message and name is still the default template
         if (isFirstMessage && (currentName === 'New Workspace' || currentName === 'Default Workspace')) {
           const words = userMessageText.trim().split(/\s+/);
-          const firstWords = words.slice(0, 5).join(" ");
+          const firstWords = words.slice(0, 5).join(' ');
           newName = firstWords.length > 30 ? firstWords.substring(0, 30) + '...' : firstWords;
-          // Capitalize first character
           newName = newName.charAt(0).toUpperCase() + newName.slice(1);
         }
 
@@ -247,14 +299,14 @@ export const AppProvider = ({ children }) => {
     }));
 
     try {
-      // 2. Fetch connection with Server-Sent Events chat route
       const response = await fetch(`${API_BASE_URL}/api/chat/stream`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          session_id: activeSessionId,
+          session_id: targetSessionId,
           message: userMessageText,
-          history: currentHistory.map(m => ({ role: m.role, content: m.content }))
+          history: currentHistory.map(m => ({ role: m.role, content: m.content })),
+          model: targetModel,
         })
       });
 
@@ -262,99 +314,92 @@ export const AppProvider = ({ children }) => {
         if (response.status === 429) {
           throw new Error('Rate limit exceeded (5 requests per minute). Please wait a moment before sending another message.');
         }
-        throw new Error('Chat network query failed');
+        const errDetail = await response.json().catch(() => null);
+        throw new Error(errDetail?.detail || 'Chat network query failed');
       }
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
 
-      // 3. Read stream bytes in chunks
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
-        
-        // Save the last line if it's incomplete
         buffer = lines.pop() || '';
 
         for (const line of lines) {
           const cleanLine = line.trim();
           if (!cleanLine.startsWith('data: ')) continue;
 
+          // Parse each SSE JSON packet independently so malformed frames are skipped,
+          // while structured backend { type: 'error' } packets still abort the stream cleanly.
+          let data;
           try {
-            const dataString = cleanLine.substring(6);
-            const data = JSON.parse(dataString);
-
-            // Handle citations packet
-            if (data.type === 'citations') {
-              setSessions(prev => prev.map(s => {
-                if (s.id === activeSessionId) {
-                  return {
-                    ...s,
-                    messages: s.messages.map(m => 
-                      m.id === assistantPlaceholderId 
-                        ? { ...m, citations: data.citations } 
-                        : m
-                    )
-                  };
-                }
-                return s;
-              }));
-            }
-            // Handle token updates
-            else if (data.type === 'token') {
-              setSessions(prev => prev.map(s => {
-                if (s.id === activeSessionId) {
-                  return {
-                    ...s,
-                    messages: s.messages.map(m => 
-                      m.id === assistantPlaceholderId 
-                        ? { ...m, content: m.content + data.content } 
-                        : m
-                    )
-                  };
-                }
-                return s;
-              }));
-            }
-            // Handle streaming errors
-            else if (data.type === 'error') {
-              throw new Error(data.detail);
-            }
+            data = JSON.parse(cleanLine.substring(6));
           } catch (e) {
             console.error('Error parsing SSE line', e);
+            continue;
+          }
+
+          if (data.type === 'citations') {
+            setSessions(prev => prev.map(s => {
+              if (s.id === targetSessionId) {
+                return {
+                  ...s,
+                  messages: s.messages.map(m =>
+                    m.id === assistantPlaceholderId
+                      ? { ...m, citations: data.citations || [], model: data.model || targetModel }
+                      : m
+                  )
+                };
+              }
+              return s;
+            }));
+          } else if (data.type === 'token') {
+            setSessions(prev => prev.map(s => {
+              if (s.id === targetSessionId) {
+                return {
+                  ...s,
+                  messages: s.messages.map(m =>
+                    m.id === assistantPlaceholderId
+                      ? { ...m, content: m.content + (data.content || '') }
+                      : m
+                  )
+                };
+              }
+              return s;
+            }));
+          } else if (data.type === 'error') {
+            throw new Error(data.detail || 'Stream generation failed');
           }
         }
       }
 
-      // Mark streaming complete
       setSessions(prev => prev.map(s => {
-        if (s.id === activeSessionId) {
+        if (s.id === targetSessionId) {
           return {
             ...s,
-            messages: s.messages.map(m => 
-              m.id === assistantPlaceholderId 
-                ? { ...m, isStreaming: false } 
+            messages: s.messages.map(m =>
+              m.id === assistantPlaceholderId
+                ? { ...m, isStreaming: false }
                 : m
             )
           };
         }
         return s;
       }));
-
     } catch (error) {
       console.error('Streaming connection error', error);
-      // Update assistant response with error detail
       setSessions(prev => prev.map(s => {
-        if (s.id === activeSessionId) {
+        if (s.id === targetSessionId) {
           return {
             ...s,
-            messages: s.messages.map(m => 
-              m.id === assistantPlaceholderId 
-                ? { ...m, content: `Error: ${error.message || 'Connection lost'}`, isStreaming: false } 
+            messages: s.messages.map(m =>
+              m.id === assistantPlaceholderId
+                ? { ...m, content: `Error: ${error.message || 'Connection lost'}`, isStreaming: false }
                 : m
             )
           };
@@ -365,10 +410,16 @@ export const AppProvider = ({ children }) => {
   };
 
   // Fetch an auto-generated 5-question quiz for the session
-  const fetchQuiz = async (sessionId) => {
-    const res = await fetch(`${API_BASE_URL}/api/sessions/${sessionId}/quiz`, {
-      method: 'POST'
-    });
+  const fetchQuiz = async (sessionId, modelOverride = null) => {
+    const modelToUse = modelOverride || selectedModel;
+    const res = await fetch(
+      `${API_BASE_URL}/api/sessions/${encodeURIComponent(sessionId)}/quiz?model=${encodeURIComponent(modelToUse)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: modelToUse }),
+      }
+    );
     if (!res.ok) {
       if (res.status === 429) {
         throw new Error('Rate limit exceeded (5 requests per minute). Please wait a moment before generating a quiz.');
@@ -385,6 +436,9 @@ export const AppProvider = ({ children }) => {
       activeSessionId,
       activeSession,
       isUploading,
+      selectedModel,
+      availableModels,
+      setSelectedModel,
       setActiveSessionId,
       createNewSession,
       renameSession,
@@ -399,7 +453,7 @@ export const AppProvider = ({ children }) => {
   );
 };
 
-// Custom Hook to consume Context fields easily in sub-components
+// eslint-disable-next-line react-refresh/only-export-components
 export const useApp = () => {
   const context = useContext(AppContext);
   if (!context) {

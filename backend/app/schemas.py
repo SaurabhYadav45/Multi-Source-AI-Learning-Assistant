@@ -24,6 +24,20 @@ class ChatRequest(BaseModel):
         default_factory=list,
         description="List of prior conversation turns (e.g. [{'role': 'user', 'content': '...'}]) to support short-term chat memory"
     )
+    model: Optional[str] = Field(
+        default="deepseek",
+        description="LLM provider to use for generation: 'deepseek' (default) or 'gemini'"
+    )
+
+
+class QuizRequest(BaseModel):
+    """
+    Optional request payload for quiz generation specifying which LLM model to use.
+    """
+    model: Optional[str] = Field(
+        default="deepseek",
+        description="LLM provider to use for quiz generation: 'deepseek' (default) or 'gemini'"
+    )
 
 class Citation(BaseModel):
     """
@@ -66,4 +80,8 @@ class ChatResponse(BaseModel):
     citations: List[Citation] = Field(
         default_factory=list,
         description="Collection of citations pointing to source text segments matching the query"
+    )
+    model: str = Field(
+        default="deepseek",
+        description="Resolved model identifier used to generate the answer"
     )

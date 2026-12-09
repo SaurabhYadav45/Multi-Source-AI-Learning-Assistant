@@ -12,7 +12,9 @@ python-multipart
 supabase
 langchain
 langchain-google-genai
+langchain-openai
 langchain-text-splitters
 google-generativeai
+openai
 slowapi
 

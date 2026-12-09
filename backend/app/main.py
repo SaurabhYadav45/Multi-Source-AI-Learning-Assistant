@@ -5,10 +5,13 @@ This module handles application initialization, environment variable loading,
 CORS middleware configuration, and router registration.
 """
 
+from pathlib import Path
 from dotenv import load_dotenv
 
-# Load environment variables from .env file before importing services
-load_dotenv()
+# Resolve backend/.env explicitly so running uvicorn from either the repo root
+# or backend/ loads the same credentials before service modules initialize.
+_env_path = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(dotenv_path=_env_path if _env_path.exists() else None)
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware

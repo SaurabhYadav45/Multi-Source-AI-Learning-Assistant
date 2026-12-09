@@ -1,7 +1,11 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Plus, Trash2, Edit3, Check, MessageSquare, BookOpen, X } from 'lucide-react';
 
+/**
+ * Left navigation panel for managing isolated RAG workspace sessions
+ * (create, switch, inline rename, and delete with backend vector cleanup).
+ */
 export default function Sidebar({ onClose }) {
   const {
     sessions,
@@ -63,7 +67,10 @@ export default function Sidebar({ onClose }) {
       {/* Create New Session Button */}
       <div className="p-4">
         <button
-          onClick={() => createNewSession()}
+          onClick={() => {
+            createNewSession();
+            onClose?.();
+          }}
           className="w-full flex items-center justify-center space-x-2 py-2.5 px-4 rounded-xl bg-purple-600/20 hover:bg-purple-600/35 border border-purple-500/20 hover:border-purple-500/40 text-purple-200 hover:text-white font-medium text-sm transition-all duration-200"
         >
           <Plus className="w-4 h-4" />
@@ -88,7 +95,12 @@ export default function Sidebar({ onClose }) {
                   ? 'bg-white/[0.06] border border-white/10 shadow-lg text-white'
                   : 'hover:bg-white/[0.02] border border-transparent text-gray-400 hover:text-gray-200'
               }`}
-              onClick={() => !isEditing && setActiveSessionId(session.id)}
+              onClick={() => {
+                if (!isEditing) {
+                  setActiveSessionId(session.id);
+                  onClose?.();
+                }
+              }}
             >
               <div className="flex items-center space-x-3 flex-1 min-w-0">
                 <MessageSquare className={`w-4 h-4 flex-shrink-0 ${isActive ? 'text-purple-400' : 'text-gray-500'}`} />

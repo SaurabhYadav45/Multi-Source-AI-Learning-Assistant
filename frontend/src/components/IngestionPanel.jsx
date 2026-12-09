@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import { useState, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { 
   FileText, Presentation, Play, Globe, UploadCloud, 
@@ -12,6 +12,10 @@ const TABS = [
   { id: 'web', label: 'Web Page', icon: Globe, placeholder: 'Enter web page article URL' },
 ];
 
+/**
+ * Right panel for ingesting PDFs, PPTX slides, YouTube videos, and web articles
+ * into the active workspace, and removing individual sources from vector storage.
+ */
 export default function IngestionPanel({ onClose }) {
   const { activeSession, isUploading, uploadSource, deleteSource } = useApp();
 
@@ -265,7 +269,7 @@ export default function IngestionPanel({ onClose }) {
                 {/* Granular Source Deletion Button */}
                 <button
                   onClick={() => handleDeleteSource(src.name)}
-                  className="p-1 rounded bg-transparent hover:bg-red-500/10 text-gray-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all duration-200"
+                  className="p-1 rounded bg-transparent hover:bg-red-500/10 text-gray-500 hover:text-red-400 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-all duration-200"
                   title="Remove context source"
                 >
                   <Trash2 className="w-3.5 h-3.5" />

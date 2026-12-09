@@ -59,6 +59,12 @@ async def extract_text_from_pptx(file_bytes: bytes, filename: str) -> List[Dict[
         for shape in slide.shapes:
             if hasattr(shape, "text") and shape.text:
                 slide_text_elements.append(shape.text)
+            # Also extract tabular cell text so data-heavy slides are not skipped
+            if getattr(shape, "has_table", False):
+                for row in shape.table.rows:
+                    row_cells = [cell.text.strip() for cell in row.cells if cell.text and cell.text.strip()]
+                    if row_cells:
+                        slide_text_elements.append(" | ".join(row_cells))
 
         raw_text = " ".join(slide_text_elements)
         if raw_text:
@@ -85,7 +91,10 @@ async def extract_text_from_youtube(url: str) -> List[Dict[str, Any]]:
     and attaches timestamp metadata.
     Runs the blocking API call in a thread executor to avoid blocking the event loop.
     """
-    video_id_match = re.search(r"(?:v=|\/)([0-9A-Za-z_-]{11}).*", url)
+    video_id_match = re.search(
+        r"(?:[?&]v=|youtu\.be/|youtube\.com/(?:embed/|shorts/|live/|v/))([0-9A-Za-z_-]{11})",
+        url
+    )
     if not video_id_match:
         raise ValueError("Could not extract a valid YouTube Video ID from the provided URL.")
 
@@ -93,8 +102,7 @@ async def extract_text_from_youtube(url: str) -> List[Dict[str, Any]]:
 
     try:
         # 1. Fetch transcript list
-        transcripts = await asyncio.get_event_loop().run_in_executor(
-            None,
+        transcripts = await asyncio.to_thread(
             lambda: YouTubeTranscriptApi().list(video_id)
         )
         
@@ -109,8 +117,7 @@ async def extract_text_from_youtube(url: str) -> List[Dict[str, Any]]:
                 raise ValueError("No transcripts available for this video.")
 
         # 4. Fetch the transcript list content
-        transcript = await asyncio.get_event_loop().run_in_executor(
-            None,
+        transcript = await asyncio.to_thread(
             lambda: transcript_obj.fetch()
         )
     except Exception as e:

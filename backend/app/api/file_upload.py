@@ -5,6 +5,7 @@ Exposes endpoints to process PDF, PPTX, YouTube, and web sources,
 generating embeddings and storing them, as well as clearing workspaces.
 """
 
+import asyncio
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Request
 from typing import Optional
 
@@ -22,6 +23,9 @@ from app.services.limiter import limiter
 
 router = APIRouter()
 
+MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB limit matching UI
+
+
 @router.post("/process")
 @limiter.limit("5/minute")
 async def process_source(
@@ -29,7 +33,8 @@ async def process_source(
     source_type: str = Form(..., description="Must be one of: 'pdf', 'pptx', 'youtube', 'web'"),
     session_id: str = Form(..., description="Session identifier used to isolate uploaded learning sources"),
     file: Optional[UploadFile] = File(None),
-    url: Optional[str] = Form(None)
+    url: Optional[str] = Form(None),
+    model: Optional[str] = Form(None, description="Optional LLM model for summary generation (defaults to deepseek)"),
 ):
     """
     Unified ingestion endpoint.
@@ -51,26 +56,31 @@ async def process_source(
         raise HTTPException(status_code=400, detail=f"A file must be uploaded for source type: {source_type}")
     
     # Ensure links are provided for URL-based sources
-    if source_type in ["youtube", "web"] and not url:
+    if source_type in ["youtube", "web"] and (not url or not url.strip()):
         raise HTTPException(status_code=400, detail=f"A valid URL must be provided for source type: {source_type}")
 
     raw_chunks = []
+    clean_url = url.strip() if url else None
 
     # 2. Execution Phase: Extract raw text chunks and metadata
     try:
         if source_type == "pdf":
             file_bytes = await file.read()
+            if len(file_bytes) > MAX_FILE_SIZE_BYTES:
+                raise ValueError("File exceeds maximum allowed size of 20MB.")
             raw_chunks = await extract_text_from_pdf(file_bytes, file.filename)
             
         elif source_type == "pptx":
             file_bytes = await file.read()
+            if len(file_bytes) > MAX_FILE_SIZE_BYTES:
+                raise ValueError("File exceeds maximum allowed size of 20MB.")
             raw_chunks = await extract_text_from_pptx(file_bytes, file.filename)
             
         elif source_type == "youtube":
-            raw_chunks = await extract_text_from_youtube(url)
+            raw_chunks = await extract_text_from_youtube(clean_url)
             
         elif source_type == "web":
-            raw_chunks = await extract_text_from_web(url)
+            raw_chunks = await extract_text_from_web(clean_url)
             
     except ValueError as e:
         # Catch and bubble up expected parsing errors (like malformed URLs)
@@ -79,10 +89,16 @@ async def process_source(
         # Catch unexpected extract failures (corrupted streams, network failure)
         raise HTTPException(status_code=500, detail=f"Failed to extract text: {str(e)}")
 
-    # 3. Generate a short summary of the content using Gemini
+    if not raw_chunks:
+        raise HTTPException(
+            status_code=400,
+            detail="No readable text could be extracted from the provided source."
+        )
+
+    # 3. Generate a short summary of the content using the selected LLM (with graceful fallback)
     try:
         full_text_preview = " ".join([c["content"] for c in raw_chunks])
-        source_summary = await generate_source_summary(full_text_preview)
+        source_summary = await generate_source_summary(full_text_preview, model=model)
     except Exception as e:
         print(f"Summary generation error: {e}")
         source_summary = "Context successfully processed."
@@ -99,7 +115,7 @@ async def process_source(
         "chunks_embedded": result.get("chunks_stored", 0),
         "session_id": session_id.strip(),
         "filename": file.filename if file else None,
-        "url": url if url else None,
+        "url": clean_url,
         "summary": source_summary
     }
 
@@ -114,7 +130,9 @@ async def delete_session(session_id: str):
         raise HTTPException(status_code=400, detail="session_id is required")
     try:
         # Delete rows where session_id matches
-        res = supabase.table("document_chunks").delete().eq("session_id", session_id.strip()).execute()
+        res = await asyncio.to_thread(
+            lambda: supabase.table("document_chunks").delete().eq("session_id", session_id.strip()).execute()
+        )
         return {
             "status": "success",
             "message": f"Successfully deleted session: {session_id.strip()}",
@@ -137,7 +155,9 @@ async def delete_source(session_id: str, source: str):
         raise HTTPException(status_code=400, detail="source parameter is required")
     try:
         # Filter matching rows by session_id and traverse JSONB metadata to match the source key
-        res = supabase.table("document_chunks").delete().eq("session_id", session_id.strip()).eq("metadata->>source", source.strip()).execute()
+        res = await asyncio.to_thread(
+            lambda: supabase.table("document_chunks").delete().eq("session_id", session_id.strip()).eq("metadata->>source", source.strip()).execute()
+        )
         return {
             "status": "success",
             "message": f"Successfully deleted source '{source.strip()}' in session '{session_id.strip()}'",

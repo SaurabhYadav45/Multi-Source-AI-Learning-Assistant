@@ -1,21 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import Sidebar from './components/Sidebar';
 import IngestionPanel from './components/IngestionPanel';
 import ChatWindow from './components/ChatWindow';
 import { Menu, Library, X, BookOpen } from 'lucide-react';
 
+/**
+ * Responsive 3-column application shell:
+ * - Left: Workspace Sidebar (slide-over drawer on mobile/tablet)
+ * - Center: Chat & Quiz Window (keyed by activeSession.id so quiz state resets cleanly on switch)
+ * - Right: Multi-source Ingestion Panel (slide-over drawer on mobile/tablet)
+ */
 function AppContent() {
-  const { activeSessionId } = useApp();
-  // Toggle states for mobile/tablet drawer overlays
+  const { activeSession } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [ingestionOpen, setIngestionOpen] = useState(false);
-
-  // Auto-close drawers on mobile when active workspace session changes
-  useEffect(() => {
-    setSidebarOpen(false);
-    setIngestionOpen(false);
-  }, [activeSessionId]);
 
   return (
     <div className="flex w-screen h-screen overflow-hidden relative bg-[#030014] text-gray-200">
@@ -23,7 +22,6 @@ function AppContent() {
       <div className="bg-mesh" />
 
       {/* 2. Sidebar Workspace Panel (Left) */}
-      {/* Desktop view: Sidebar remains visible. Mobile view: Drawer slides in from left */}
       <div className={`
         fixed inset-y-0 left-0 z-40 transform lg:relative lg:translate-x-0 transition-transform duration-300 ease-in-out
         ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
@@ -33,21 +31,19 @@ function AppContent() {
 
       {/* 3. Chat Workspace Area (Center) */}
       <div className="flex-1 flex flex-col h-full relative min-w-0">
-        
         {/* Responsive Mobile Header with Toggle Drawer Buttons */}
         <div className="lg:hidden flex-shrink-0 flex items-center justify-between px-6 py-4 border-b border-white/5 glass bg-black/30 z-30">
-          {/* Toggle Sidebar Button */}
           <button
             onClick={() => {
               setSidebarOpen(!sidebarOpen);
-              setIngestionOpen(false); // Close ingestion drawer
+              setIngestionOpen(false);
             }}
             className="p-2 rounded-lg hover:bg-white/5 text-gray-400 hover:text-white transition-colors"
+            aria-label="Toggle workspaces sidebar"
           >
             {sidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
 
-          {/* Mobile Center Logo Header with Book Icon */}
           <div className="flex items-center space-x-2">
             <div className="w-6 h-6 rounded-md bg-purple-600 flex items-center justify-center glow-purple">
               <BookOpen className="w-3.5 h-3.5 text-white" />
@@ -57,13 +53,13 @@ function AppContent() {
             </span>
           </div>
 
-          {/* Toggle Ingestion Panel Button */}
           <button
             onClick={() => {
               setIngestionOpen(!ingestionOpen);
-              setSidebarOpen(false); // Close sidebar drawer
+              setSidebarOpen(false);
             }}
             className="p-2 rounded-lg hover:bg-white/5 text-gray-400 hover:text-white transition-colors"
+            aria-label="Toggle sources panel"
           >
             {ingestionOpen ? <X className="w-5 h-5" /> : <Library className="w-5 h-5" />}
           </button>
@@ -71,7 +67,7 @@ function AppContent() {
 
         {/* Backdrop overlay for drawers on mobile */}
         {(sidebarOpen || ingestionOpen) && (
-          <div 
+          <div
             onClick={() => {
               setSidebarOpen(false);
               setIngestionOpen(false);
@@ -80,11 +76,10 @@ function AppContent() {
           />
         )}
 
-        <ChatWindow />
+        <ChatWindow key={activeSession?.id || 'default'} />
       </div>
 
       {/* 4. Ingestion Panel (Right) */}
-      {/* Desktop view: Panel remains visible. Mobile view: Drawer slides in from right */}
       <div className={`
         fixed inset-y-0 right-0 z-40 transform lg:relative lg:translate-x-0 transition-transform duration-300 ease-in-out
         ${ingestionOpen ? 'translate-x-0' : 'translate-x-full'}

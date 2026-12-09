@@ -31,7 +31,10 @@ A web-based AI-powered learning chatbot that accepts multiple knowledge sources 
 The application requires a `.env` file located in the `backend/` directory with the following variables:
 
 ```ini
-# Google Gemini API Credentials
+# DeepSeek API Credentials (Default Chat & Quiz Model)
+DEEPSEEK_API_KEY=your_deepseek_api_key_here
+
+# Google Gemini API Credentials (Embeddings + Optional Gemini Chat Model)
 GOOGLE_API_KEY=your_gemini_api_key_here
 
 # Supabase Credentials & Settings
@@ -42,7 +45,8 @@ SUPABASE_SERVICE_KEY=your-supabase-service-role-key
 CORS_ALLOWED_ORIGINS=https://my-frontend.vercel.app,https://another-domain.com
 ```
 
-* **`GOOGLE_API_KEY`**: Authenticates requests to Google GenAI SDK and LangChain ChatGoogleGenerativeAI (`gemini-2.5-flash` and `gemini-embedding-001`).
+* **`DEEPSEEK_API_KEY`**: Authenticates requests to DeepSeek (`deepseek-v4-pro`, default model for RAG chat, summaries, and quizzes).
+* **`GOOGLE_API_KEY`**: Authenticates requests to Google GenAI SDK (`gemini-embedding-001` for vector embeddings) and LangChain ChatGoogleGenerativeAI (`gemini-4-hydrogen`).
 * **`SUPABASE_URL` & `SUPABASE_SERVICE_KEY`**: Used to communicate with the vector database to store chunks and execute the `match_documents` similarity search RPC.
 * **`CORS_ALLOWED_ORIGINS`**: (Optional) Comma-separated list of deployed frontend URLs to whitelist on the backend to avoid browser CORS policy blocking in production. Defaults to localhost domains if omitted.
 
